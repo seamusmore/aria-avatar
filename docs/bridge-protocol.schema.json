@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Aria avatar event v1",
+  "type": "object",
+  "required": ["v", "session", "seq", "type"],
+  "properties": {
+    "v": {"const": 1},
+    "session": {"type": "string", "minLength": 1},
+    "seq": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "type": {"enum": ["hello", "state", "progress", "interrupt"]}
+  },
+  "oneOf": [
+    {"properties": {"type": {"const": "hello"}}},
+    {"properties": {"type": {"const": "interrupt"}}},
+    {"required": ["state"], "properties": {"type": {"const": "state"}, "state": {"enum": ["idle", "listening", "thinking", "speaking"]}}, "if": {"properties": {"state": {"const": "speaking"}}}, "then": {"required": ["turn"], "properties": {"turn": {"type": "string", "minLength": 1}}}},
+    {"required": ["turn", "positionMs", "rms"], "properties": {"type": {"const": "progress"}, "turn": {"type": "string", "minLength": 1}, "positionMs": {"type": "number", "minimum": 0}, "rms": {"type": "number", "minimum": 0, "maximum": 1}}}
+  ]
+}

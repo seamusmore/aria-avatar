@@ -1,0 +1,9 @@
+{
+  "name": "aria-avatar",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {"start": "electron .", "test": "node --test test/*.test.cjs", "verify": "electron . --verify", "verify:hermes": "electron . --verify-hermes", "verify:chained": "electron . --verify-chained", "mock": "node scripts/mock-bridge.cjs"},
+  "dependencies": {"pixi.js": "6.5.10", "pixi-live2d-display": "0.4.0", "ws": "8.18.3"},
+  "devDependencies": {"electron": "^41.0.0"}
+}

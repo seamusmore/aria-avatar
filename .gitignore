@@ -1,0 +1,15 @@
+app/node_modules/
+app/.npm-cache/
+app/.electron-cache/
+app/.runtime/
+app/vendor/
+models/
+*.log
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+__pycache__/
+*.pyc
