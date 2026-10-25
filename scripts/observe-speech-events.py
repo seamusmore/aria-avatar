@@ -61,7 +61,7 @@ def validate_playback(playback):
         return False, f"playback missing {missing}"
     if not isinstance(playback["id"], str) or not 0 < len(playback["id"]) <= 256:
         return False, f"playback.id={playback['id']!r}"
-    if playback["status"] not in PLAYBACK_STATUSES:
+    if not isinstance(playback["status"], str) or playback["status"] not in PLAYBACK_STATUSES:
         return False, f"playback.status={playback['status']!r}"
     if not _is_number(playback["positionMs"]) or playback["positionMs"] < 0:
         return False, f"playback.positionMs={playback['positionMs']!r}"
@@ -90,7 +90,7 @@ def validate_snapshot(obj):
         return False, f"streamId={obj['streamId']!r}"
     if not _is_int(obj["seq"]) or obj["seq"] != 0:
         return False, f"seq={obj['seq']!r} (first snapshot must be seq 0)"
-    if obj["activity"] not in ACTIVITIES:
+    if not isinstance(obj["activity"], str) or obj["activity"] not in ACTIVITIES:
         return False, f"activity={obj['activity']!r}"
     if obj["playback"] is not None:
         ok, why = validate_playback(obj["playback"])
@@ -116,13 +116,22 @@ async def observe_session(ws, fh, duration, hello=None, first_timeout=5.0):
 
     line(fh, {"kind": "connected", "at": _now(), "monotonic_ms": round(time.monotonic() * 1000)})
     hello_at = time.monotonic()
-    await ws.send_json(hello)
+    try:
+        await ws.send_json(hello)
+    except Exception as exc:
+        line(fh, {"kind": "error", "error": f"hello_send_failed: {type(exc).__name__}: {exc}",
+                  "at": _now()})
+        return 4, f"hello_send_failed: {type(exc).__name__}", events, snapshot_seen, close_info
     line(fh, {"kind": "hello_sent", "at": _now(), "monotonic_ms": round(hello_at * 1000)})
 
     try:
         first = await asyncio.wait_for(ws.receive(), timeout=first_timeout)
     except asyncio.TimeoutError:
         return 4, "no_message_after_hello", events, snapshot_seen, close_info
+    except Exception as exc:
+        line(fh, {"kind": "error", "error": f"receive_failed_before_ready: {type(exc).__name__}: {exc}",
+                  "at": _now()})
+        return 4, f"receive_failed_before_ready: {type(exc).__name__}", events, snapshot_seen, close_info
 
     if first.type is aiohttp.WSMsgType.CLOSE:
         close_info = close_details(first)
@@ -167,6 +176,10 @@ async def observe_session(ws, fh, duration, hello=None, first_timeout=5.0):
             msg = await asyncio.wait_for(ws.receive(), timeout=remaining)
         except asyncio.TimeoutError:
             break
+        except Exception as exc:
+            line(fh, {"kind": "error", "error": f"receive_failed_after_ready: {type(exc).__name__}: {exc}",
+                      "at": _now()})
+            return 5, f"receive_failed_after_ready: {type(exc).__name__}", events, snapshot_seen, close_info
         if msg.type is aiohttp.WSMsgType.TEXT:
             events += 1
             line(fh, {"kind": "event", "received_at": _now(),

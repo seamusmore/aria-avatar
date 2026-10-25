@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import aiohttp
 
@@ -116,6 +117,16 @@ class ValidateSnapshotTests(unittest.TestCase):
 
     def test_bad_type(self):
         self.assertFalse(obs.validate_snapshot(snapshot(type="activity"))[0])
+
+    def test_bool_activity(self):
+        self.assertFalse(obs.validate_snapshot(snapshot(activity=[]))[0])
+        self.assertFalse(obs.validate_snapshot(snapshot(activity={}))[0])
+
+    def test_playback_status_non_string(self):
+        self.assertFalse(obs.validate_snapshot(snapshot(playback={
+            "id": "p1", "status": [], "positionMs": 1, "rms": 0.1}))[0])
+        self.assertFalse(obs.validate_snapshot(snapshot(playback={
+            "id": "p1", "status": {}, "positionMs": 1, "rms": 0.1}))[0])
 
     def test_playback_bad_status(self):
         self.assertFalse(obs.validate_snapshot(snapshot(playback={
@@ -235,6 +246,132 @@ class ConnectFailureTests(unittest.TestCase):
             self.assertEqual(kinds[-1], "summary")
             self.assertEqual(records[-1]["exit_code"], 3)
             self.assertFalse(records[-1]["snapshot_seen"])
+
+
+class PhaseWS:
+    def __init__(self, frames, send_exc=None, receive_exc=None):
+        self.frames = list(frames)
+        self.sent = []
+        self.send_exc = send_exc
+        self.receive_exc = receive_exc
+
+    async def send_json(self, payload):
+        if self.send_exc is not None:
+            raise self.send_exc
+        self.sent.append(payload)
+
+    async def receive(self):
+        if self.frames:
+            return self.frames.pop(0)
+        if self.receive_exc is not None:
+            raise self.receive_exc
+        await asyncio.Event().wait()
+
+
+class FakeConnectCM:
+    def __init__(self, ws):
+        self.ws = ws
+
+    async def __aenter__(self):
+        return self.ws
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class FakeSession:
+    def __init__(self, ws=None, connect_exc=None):
+        self.ws = ws
+        self.connect_exc = connect_exc
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def ws_connect(self, url, timeout=None):
+        if self.connect_exc is not None:
+            raise self.connect_exc
+        return FakeConnectCM(self.ws)
+
+
+class MainLevelTests(unittest.TestCase):
+    """Exercise main() end-to-end with an in-memory session (no network, no service)."""
+
+    def run_main(self, ws=None, connect_exc=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "main.jsonl"
+            session = FakeSession(ws, connect_exc)
+            with mock.patch.object(obs.aiohttp, "ClientSession", lambda *a, **k: session):
+                with mock.patch.object(sys, "argv",
+                                       ["observe-speech-events.py", str(out), "0.02"]):
+                    code = asyncio.run(obs.main())
+            records = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()
+                       if x.strip()]
+        return code, records
+
+    def assert_single_summary(self, records, exit_code, snapshot_seen=None,
+                              events_after_snapshot=None):
+        summaries = [r for r in records if r["kind"] == "summary"]
+        self.assertEqual(len(summaries), 1, f"summaries={summaries}")
+        summary = summaries[0]
+        self.assertEqual(summary["exit_code"], exit_code)
+        if snapshot_seen is not None:
+            self.assertEqual(summary["snapshot_seen"], snapshot_seen)
+        if events_after_snapshot is not None:
+            self.assertEqual(summary["events_after_snapshot"], events_after_snapshot)
+        return summary
+
+    def test_activity_list_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(activity=[]))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_activity_object_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(activity={}))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_playback_status_list_is_invalid_snapshot_exit4(self):
+        bad = snapshot(playback={"id": "p1", "status": [], "positionMs": 1, "rms": 0.1})
+        code, records = self.run_main(PhaseWS([text(bad)]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_playback_status_object_is_invalid_snapshot_exit4(self):
+        bad = snapshot(playback={"id": "p1", "status": {}, "positionMs": 1, "rms": 0.1})
+        code, records = self.run_main(PhaseWS([text(bad)]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_hello_send_failure_exit4(self):
+        code, records = self.run_main(PhaseWS([], send_exc=ConnectionResetError("send")))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_first_receive_failure_exit4(self):
+        code, records = self.run_main(PhaseWS([], receive_exc=ConnectionResetError("reset")))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_after_ready_receive_failure_exit5(self):
+        code, records = self.run_main(
+            PhaseWS([text(snapshot())], receive_exc=ConnectionResetError("reset")))
+        self.assertEqual(code, 5)
+        self.assert_single_summary(records, 5, snapshot_seen=True, events_after_snapshot=0)
+
+    def test_after_ready_with_event_keeps_count(self):
+        frames = [text(snapshot()), text({"type": "activity", "activity": "idle"})]
+        code, records = self.run_main(PhaseWS(frames, receive_exc=ConnectionResetError("reset")))
+        self.assertEqual(code, 5)
+        self.assert_single_summary(records, 5, snapshot_seen=True, events_after_snapshot=1)
+
+    def test_connect_failure_exit3(self):
+        code, records = self.run_main(connect_exc=ConnectionResetError("refused"))
+        self.assertEqual(code, 3)
+        self.assert_single_summary(records, 3, snapshot_seen=False)
+        self.assertEqual([r["kind"] for r in records], ["run", "error", "summary"])
 
 
 if __name__ == "__main__":
