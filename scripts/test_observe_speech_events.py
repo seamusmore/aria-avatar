@@ -328,6 +328,72 @@ class MainLevelTests(unittest.TestCase):
         self.assertEqual(code, 4)
         self.assert_single_summary(records, 4, snapshot_seen=False)
 
+    def test_version_bool_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(version=True))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_version_float_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(version=1.0))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_version_string_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(version="1"))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_seq_bool_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(seq=True))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_seq_nonzero_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(seq=1))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_missing_fields_are_invalid_snapshot_exit4(self):
+        for field in ("streamId", "seq", "playback"):
+            obj = snapshot()
+            del obj[field]
+            code, records = self.run_main(PhaseWS([text(obj)]))
+            self.assertEqual(code, 4, field)
+            self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_wrong_type_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(type="activity"))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_playback_out_of_range_is_invalid_snapshot_exit4(self):
+        cases = [
+            {"id": "p1", "status": "playing", "positionMs": -1, "rms": 0.1},
+            {"id": "p1", "status": "playing", "positionMs": 1, "rms": 1.5},
+            {"id": "p1", "status": "playing", "positionMs": 1, "rms": True},
+            {"id": "p1", "status": "ended", "positionMs": 1, "rms": 0.2},
+        ]
+        for playback in cases:
+            code, records = self.run_main(PhaseWS([text(snapshot(playback=playback))]))
+            self.assertEqual(code, 4, playback)
+            self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_playback_id_only_is_invalid_snapshot_exit4(self):
+        code, records = self.run_main(PhaseWS([text(snapshot(playback={"id": "p"}))]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_non_object_json_exit4(self):
+        code, records = self.run_main(PhaseWS([text([1, 2, 3])]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
+    def test_non_json_text_exit4(self):
+        frame = FakeMessage(aiohttp.WSMsgType.TEXT, "not-json")
+        code, records = self.run_main(PhaseWS([frame]))
+        self.assertEqual(code, 4)
+        self.assert_single_summary(records, 4, snapshot_seen=False)
+
     def test_activity_object_is_invalid_snapshot_exit4(self):
         code, records = self.run_main(PhaseWS([text(snapshot(activity={}))]))
         self.assertEqual(code, 4)
