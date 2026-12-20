@@ -4,4 +4,5 @@
 
 | 主题或需求 | 文档 | 采用版本与状态 |
 | --- | --- | --- |
-| 待填写 | 待填写 | 草稿 |
+| Agent判断、Avatar执行 | [agent-action-design.md](agent-action-design.md) | D1暂定；真实接入待验证、待审查与用户确认 |
+| 旧文本规则方案 | [semantic-actions-design.md](semantic-actions-design.md) | 已替代，5aa9d7c不冻结，仅历史追溯 |

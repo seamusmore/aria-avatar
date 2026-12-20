@@ -123,5 +123,5 @@
 1. **现状复核**：语音事件服务由语音插件 `events_runtime` 托管并在运行（18794 监听，python `events_entry.py`，PID 实测在跑）；Hermes 桌面源码位于 `F:\hermes\hermes-agent\apps\desktop`（`minimize-to-tray.ts`、`main.ts` 均在），第 2 节证据表仍成立。
 2. **控制服务落点**：建议在既有 `events_server.py` 同一 aiohttp 应用内新增 `/control` 路径（与 `/source`、`/events` 并存，端口 18794）。命令路由：Avatar（客户端角色）→ 服务 → 宿主适配器（插件以长连 WS 登记，宿主角色）→ 执行 → 回执 → Avatar。避免新端口与新守护进程；租约、requestId 幂等、bindingEpoch 按第 5 节草案执行。
 3. **阶段 A 核心风险**：Hermes 主窗口隐藏后 Electron 对后台窗口的 timer 节流可能影响采集 tick 与播放调度（audioWorklet 音频线程本身不受节流，但 JS 侧 interval 可能降频）。`backgroundThrottling:false` 需在宿主窗口显式确认，实测隐藏后连续三轮语音、打断、下一轮恢复。
-4. **与语义动作方案的关系**：`speech-events` 加 `text` 事件（见 `semantic-actions-plan.md`）不改变本方案的只读订阅边界；控制通道与事件通道同服务不同路径，互不影响。实施顺序建议：先语义动作（不依赖窗口控制），再本方案 A→B→C→D。
+4. **与语义动作方案的关系**：[语义动作设计](semantic-actions-plan.md) 由 Agent 判断意图，Avatar 校验并执行。拟议的 `/actions` 和 `/control` 各自独立，`/events` 保持只读。语义动作可先行验证，窗口控制仍按 A→B→C→D 分阶段推进。
 5. 本方案的批准范围仍只含文档；阶段 A 开始前需再次确认实施范围。

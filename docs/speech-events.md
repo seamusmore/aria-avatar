@@ -59,3 +59,9 @@ Avatar：源适配器 → 内部状态/口型 → Live2D 渲染
 纯模拟源：运行 `npm run mock`，另一个终端设置 `$env:ARIA_SOURCE_URL='ws://127.0.0.1:18795/events'` 后启动 Aria。`node scripts/observe.cjs` 记录生产事件，默认两分钟，`ARIA_OBSERVE_MS` 可调整时长。
 
 首个提供方位于 `F:/hermes-speech/speech-events`，独立 Chained 与原播放观察器均发布通用协议。官方 Hermes 源码保持只读。
+
+## 拟新增动作能力（未实现）
+
+原text-v1原文识别候选已被替代，不冻结。新候选见 [agent-action-v1](engineering/agent-action-event.md) 与 [Agent动作设计](design/agent-action-design.md)：Agent判断，Avatar只执行。暂定同18794新增认证/actions路径，保留/source单音频源和/events只读；当前服务不支持该路径或动作事件。真实Agent调用与语音轮次关联未验证，未实现、未冻结，不允许直接投递给当前旧服务。
+
+2026-10-25 源码核对的提供方实际入口为 `hermes_speech_plugin/events_server.py` 与 `desktop/shared/events.mjs`；上文 `speech-events` 目录是历史位置。源码基线 `e22d2385e272f8f696ea274fb85334738bd70a0c` 不代表安装构建，运行状态须单独验证。
