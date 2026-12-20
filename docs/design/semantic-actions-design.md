@@ -100,9 +100,11 @@ flowchart LR
 | 否定 deny | 不行/不能/不可以/没办法，后接边界；不能/不可以允许直接接“这样/这么/继续” | 轻摇头一次，1000ms | 不行，这样会失败。；不能这样做。 | 不是不行；不能不去 |
 | 肯定 approve | 好的/当然/可以/没问题/是的/好呀，后接边界 | 轻点头一次＋smile0.5，1500ms | 好的，我来处理。 | 可以不做；可以吗？；好的话再试 |
 | 开心 happy | 太好了/哈哈/开心/真好/太棒，后接边界；太棒允许接“了”后再取边界 | smile0.8＋轻摆，1500ms | 太好了！ | 如果太好了就告诉我；他很开心 |
-| 疑问 question | 无前四类命中，句末为?/？/吗/呢/：/:，允许吗/呢后有句号 | 偏头保持后缓出，1200ms | 你觉得呢？；下一步： | 这个问题已经解决了。 |
+| 疑问 question | 无前四类命中，句末为?/？/吗/呢，允许吗/呢后有句号；冒号不触发 | 偏头保持后缓出，1200ms | 你觉得呢？；可以吗？ | 这个问题已经解决了。；下一步：；要点如下：；步骤如下： |
 
 抑制肯定不会禁止最后的疑问回退：`可以吗？`预期question，绝不是approve。`可以不做。`和`不能不去。`预期无动作。`好的，我们继续吗？`按已定表内优先级为approve；需要改变该取舍时须修改规则版本与例子。
+
+冒号本身不表达疑问，不为列举引导段生成偏头动作；例如`下一步：`与`要点如下：`均无动作。`好的：`仍可按完整肯定前缀匹配approve，不受疑问回退规则影响。
 
 同一轮同类表情启动间隔≥2000ms，不同类可立即参与仲裁。同名冷却水位只保存五项，随最新轮次重置。大段包含多个句子的情况下，仅段首类别参与，防止同一段重复抖动。
 
@@ -146,11 +148,13 @@ flowchart LR
 
 ## 6. 两链路接入与尚待选择的实现范围
 
+两链路当前候选范围均为合格语音输入及其关联回复。键入消息、自主回复或无有效输入绑定的输出不发布text，不借用最近一次语音轮；音频和原状态事件照常处理。唯一publisher持有每轮、每角色段号，跨多个TurnText和连续回复保持递增；不能由各回调对象重新计数。失效租约不算连续回复，丢段消耗段号而不重传。完整取消原因映射和发布前自校验以契约第5、6节为准。
+
 ### Chained
 
 1. 在onTransport的合格asr.final分支分配公共轮次，发布user段0；被人声/回声/空文本过滤的输入不发布。
-2. submit将input的公共身份关联到本地助手turn。TurnLease稳定文本回调在cancelled/speechMuted检查通过后、朗读入队之前发assistant段，尾段沿用TurnText.finish；不能同时在message.delta和complete再重复发。
-3. stopReading/cancelTurn/stopResources、归属变更及异常完成贯通text.cancel或源reset；元数据取消不能改变原音频取消确认状态机。
+2. submit将input的公共身份关联到本地助手turn。TurnLease稳定文本回调在cancelled/speechMuted检查通过后、朗读入队之前从publisher取得该稳定段的唯一段号并发assistant段，尾段沿用TurnText.finish；多个TurnText不重置计数，不能同时在message.delta和complete再重复发。
+3. stopReading/cancelTurn/stopResources、归属变更及异常完成贯通text.cancel或源reset；新合格输入先按interrupted或superseded取消旧轮，再发布新轮。元数据取消不能改变原音频取消确认状态机。
 4. publisher补能力回执、epoch、局部失败结果及断线禁发逻辑；服务补能力、文本校验与生命周期，Avatar补独立消费与仲裁。因此完整实施并非仅增加两行hook。
 
 ### Realtime
@@ -158,6 +162,8 @@ flowchart LR
 输入completed虽然被转换为名字含delta的事件，本质是最终识别，不能把所有input delta一概当final。输出audio_transcript.delta仍需累计与稳定句边界；createHermesStream.flush当前将稳定前缀交给streamAppend，不能不经确认地把原文delta视为完整句。需将分句结果通过回调多播，并统一尾段、委派结束、输入中断与取消关联。
 
 当前播放observer按播放生命周期建立publisher，而text可能早于首段音频；应在语音会话层建立唯一元数据publisher并共享给播放observer，避免text与playback各占一个/source。必须保持原音频路径行为和清理顺序。这个生命周期调整超出“多两处hook”，是后续实现风险。
+
+分句流、尾段和委派后的连续回复共同使用会话publisher所持的当前输入身份及段号，不随stream或observer新建而归零；无法证明与当前语音输入连续关联时不发布。输入取代、确认中断、流异常及会话停止分别映射契约中的取消原因，不能只在已有播放段上发送playback.cancelled。
 
 语义规则跨链路相同；只有最终稳定段及可关联的生命周期才进入Avatar。realtime如何映射“停止本轮朗读”必须绑定其真实停止操作，不能凭空声称已有chained的speechMuted字段。若映射未落实，该链路文本能力应保持关闭而不是猜测。
 
